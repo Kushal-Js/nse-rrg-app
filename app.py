@@ -1,4 +1,5 @@
 import os
+import time
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -115,10 +116,7 @@ def quadrant(x, y):
         return "Weakening"
 
 
-def plot_rrg(rrg_map, title="RRG"):
-    if not rrg_map:
-        return None
-
+def plot_rrg_frame(rrg_map, frame, title="RRG"):
     fig, ax = plt.subplots(figsize=(10, 8), dpi=140)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
@@ -137,7 +135,9 @@ def plot_rrg(rrg_map, title="RRG"):
 
     for sym, df in rrg_map.items():
         color = color_map[sym]
-        trail = df.tail(5)
+        idx = min(frame, len(df) - 1)
+        start = max(0, idx - 4)
+        trail = df.iloc[start:idx + 1]
 
         ax.plot(trail["RS_Ratio"], trail["RS_Momentum"], color=color, lw=2.4, alpha=0.9)
         ax.scatter(trail["RS_Ratio"], trail["RS_Momentum"], color=color, s=40, alpha=0.9)
@@ -156,6 +156,29 @@ def plot_rrg(rrg_map, title="RRG"):
     return fig
 
 
+def animate_rrg_streamlit(rrg_map, title="NSE Sector RRG", speed=1.0):
+    if not rrg_map:
+        st.error("No RRG data to plot.")
+        return
+
+    max_len = max(len(df) for df in rrg_map.values())
+    st.write(f"Animating {len(rrg_map)} sectors over {max_len} frames")
+
+    chart = st.empty()
+    progress = st.progress(0)
+    status = st.empty()
+
+    for frame in range(max_len):
+        status.write(f"Frame {frame + 1}/{max_len}")
+        fig = plot_rrg_frame(rrg_map, frame, title=title)
+        chart.pyplot(fig, use_container_width=True)
+        progress.progress(int((frame + 1) / max_len * 100))
+        plt.close(fig)
+        time.sleep(speed)
+
+    status.success("Animation complete.")
+
+
 # ----------------------------
 # Sidebar controls
 # ----------------------------
@@ -165,6 +188,7 @@ window = st.sidebar.slider("RRG window", 3, 20, 5)
 benchmark = st.sidebar.selectbox("Benchmark", [DEFAULT_BENCHMARK], index=0)
 sectors = st.sidebar.multiselect("Sectors", DEFAULT_SECTORS, default=DEFAULT_SECTORS)
 show_table = st.sidebar.checkbox("Show latest quadrant table", value=True)
+speed = st.sidebar.slider("Animation speed (seconds per frame)", 0.1, 2.0, 1.0, 0.1)
 
 uploaded_files = []
 
@@ -215,13 +239,6 @@ rrg_map = build_rrg_map(series_map, benchmark, sectors, window=window)
 
 col1, col2 = st.columns([3, 1])
 
-with col1:
-    if rrg_map:
-        fig = plot_rrg(rrg_map, title="NSE Sector RRG")
-        st.pyplot(fig, use_container_width=True)
-    else:
-        st.error("No RRG data to plot. Check that benchmark and sector CSVs exist and overlap on dates.")
-
 with col2:
     st.subheader("Data status")
     for k, v in series_map.items():
@@ -239,3 +256,9 @@ with col2:
             })
         st.subheader("Latest quadrant")
         st.dataframe(pd.DataFrame(rows), use_container_width=True)
+
+with col1:
+    if rrg_map:
+        animate_rrg_streamlit(rrg_map, title="NSE Sector RRG", speed=speed)
+    else:
+        st.error("No RRG data to plot. Check that benchmark and sector CSVs exist and overlap on dates.")
